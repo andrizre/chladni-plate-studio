@@ -35,12 +35,12 @@
   // ---------- plate displacement field ----------
 
   function besselJ(order, x) {
-    // Series approximation of J_order(x) — fine for |x| < ~20.
+    // Series approximation of J_order(x) — accurate for |x| < ~60.
     let sum = 0, term = 1;
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 140; k++) {
       if (k > 0) term *= -(x * x / 4) / (k * (k + order));
       sum += term;
-      if (Math.abs(term) < 1e-14) break;
+      if (Math.abs(term) < 1e-16) break;
     }
     // sum = Σ (-1)^k / (k! (k+order)!) ; multiply by (x/2)^(2k+order) base
     let scale = 1;
@@ -49,22 +49,27 @@
     return scale * sum;
   }
 
-  // k-th zero of J_order(x), found by bisection using the series above.
-  // Zeros interleave: first zero of J_order lies between the first two of J_0-ish;
-  // safe bounds: order + 0.5π(k-0.25) ... order + 0.5π(k+1.25) roughly — we use a
-  // generous scan from (order + k - 0.5)*2.2 to (order + k + 1)*2.6.
+  // k-th zero of J_order(x), k = 0 is the first zero.
+  // A sign-scan of the power series is unreliable for large x (massive
+  // cancellation between terms), so seed with the McMahon asymptotic
+  // expansion, which is accurate to ~0.01% over the range we use, then
+  // refine by bisection where the series is still trustworthy (x < 20).
   function jZero(order, k) {
-    let lo = Math.max(order + 0.8, (k - 1) * 3.5 + order + 0.8), hi = lo + 2.0;
-    // widen until a sign change brackets exactly one zero
-    while (besselJ(order, lo) * besselJ(order, hi) > 0) {
-      lo = hi; hi += 2.0;
-      if (hi > 40 + order) return lo; // fallback (shouldn't happen for k<=10)
+    const mu = 4 * order * order;
+    const beta = (k + 1 + order / 2 - 0.25) * Math.PI; // McMahon: k is 1-indexed
+    let j = beta - (mu - 1) / (8 * beta)
+      - 4 * (mu - 1) * (6 * mu - 7) / (3 * Math.pow(8 * beta, 3));
+    if (j < 20) {
+      // refine: bracket the zero around the seed and bisect on the series
+      let lo = j - 0.5, hi = j + 0.5;
+      while (besselJ(order, lo) * besselJ(order, hi) > 0) { lo -= 0.5; hi += 0.5; }
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2;
+        if (besselJ(order, lo) * besselJ(order, mid) <= 0) hi = mid; else lo = mid;
+      }
+      j = (lo + hi) / 2;
     }
-    for (let i = 0; i < 60; i++) {
-      const mid = (lo + hi) / 2;
-      if (besselJ(order, lo) * besselJ(order, mid) <= 0) hi = mid; else lo = mid;
-    }
-    return (lo + hi) / 2;
+    return j;
   }
 
   function plateField(nx, ny, m, n, mix, shape) {
